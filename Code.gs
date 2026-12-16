@@ -1,10 +1,15 @@
 /**
- * FLI Volunteer Check-in - Apps Script backend
+ * FIRST Long Island Volunteer Check-in - Apps Script backend
  *
- * Bound to a Google Sheet (Extensions > Apps Script). Creates three tabs on first use:
- *   Volunteers - one row per person per day (Thu / Fri / Sat)
- *   Log        - audit trail of every check-in / undo / reprint / walk-in / import
- *   Users      - allowlist: Email | Role (editor or viewer)
+ * One copy of this script runs per PROGRAM (FRC, FTC, FLL), each bound to its own Google Sheet
+ * (Extensions > Apps Script), so each program has its own data and its own access list.
+ * Tabs are created on first use:
+ *   Events     - one row per event: Event | Days | Tab   (Days like "Wed,Thu,Fri,Sat"; Tab is optional)
+ *   Vol - <event>  - one tab per event, one row per person per day (created automatically)
+ *   Log        - audit trail of every check-in / undo / reprint / walk-in / edit / import
+ *   Users      - allowlist for this program: Email | Role (editor or viewer)
+ * Add events by adding rows to the Events tab; the check-in page shows them in its event list.
+ * (An older single-event Sheet keeps its existing "Volunteers" tab as its first event.)
  *
  * Login: the web page sends a Google ID token ("Sign in with Google") with every request.
  * This script verifies the token with Google, requires the account to be in ALLOWED_DOMAIN,
@@ -18,11 +23,13 @@
  * (The URL is public but returns nothing without a valid token from a user in the Users tab.)
  */
 
-const VOL_SHEET = 'Volunteers';
+const VOL_SHEET = 'Volunteers'; // legacy single-event tab name
+const EVENTS_SHEET = 'Events';
 const LOG_SHEET = 'Log';
 const USERS_SHEET = 'Users';
 const DEFAULT_DOMAIN = 'firstlongisland.org';
-const DAYS = ['Thu', 'Fri', 'Sat'];
+const DAY_ORDER = ['Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+let CUR_EV = null; // the event this request is working on (set in doPost)
 
 // [key, sheet header]
 const COLS = [
@@ -62,7 +69,7 @@ const INFO_KEYS = ['day', 'first', 'legalFirst', 'last', 'role', 'email', 'minor
 const VIEWER_KEYS = ['id', 'day', 'first', 'last', 'role', 'start', 'checkedIn', 'checkedInAt'];
 
 function doGet() {
-  return json_({ ok: true, message: 'FLI Volunteer Check-in API is running. Open the web page to use it.' });
+  return json_({ ok: true, message: 'FIRST Long Island Volunteer Check-in API is running. Open the web page to use it.' });
 }
 
 function doPost(e) {
@@ -85,9 +92,12 @@ function doPost(e) {
     lock.waitLock(20000);
     locked = true;
     ensureSheets_();
-    const sh = volSheet_();
+    const events = getEvents_();
+    CUR_EV = resolveEvent_(events, req.event);
+    const sh = volSheet_(CUR_EV);
     const action = String(req.action || '');
-    const out = { ok: true, role: who.role, user: who.name, email: who.email };
+    const out = { ok: true, role: who.role, user: who.name, email: who.email,
+      event: CUR_EV.name, events: events.map(function (e) { return { name: e.name, days: e.days }; }) };
 
     if (action === 'list') {
       // fall through to the response below
@@ -349,9 +359,11 @@ function stamp_(iso) {
 function normDay_(d) {
   const s = String(d || '').trim().toLowerCase();
   if (!s) return '';
+  if (s.indexOf('wed') === 0) return 'Wed';
   if (s.indexOf('thu') === 0) return 'Thu';
   if (s.indexOf('fri') === 0) return 'Fri';
   if (s.indexOf('sat') === 0) return 'Sat';
+  if (s.indexOf('sun') === 0) return 'Sun';
   return '';
 }
 
@@ -361,14 +373,31 @@ function personKey_(v) {
   return who + '#' + v.day;
 }
 
+function newVolSheet_(ss, name) {
+  const sh = ss.insertSheet(name);
+  sh.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold').setBackground('#e8f0fe');
+  sh.setFrozenRows(1);
+  sh.hideColumns(1);
+  sh.hideColumns(KEYS.indexOf('lastActionId') + 1);
+  return sh;
+}
+
 function ensureSheets_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (!ss.getSheetByName(VOL_SHEET)) {
-    const sh = ss.insertSheet(VOL_SHEET, 0);
-    sh.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold').setBackground('#e8f0fe');
-    sh.setFrozenRows(1);
-    sh.hideColumns(1);
-    sh.hideColumns(KEYS.indexOf('lastActionId') + 1);
+  if (!ss.getSheetByName(EVENTS_SHEET)) {
+    const e = ss.insertSheet(EVENTS_SHEET);
+    e.getRange(1, 1, 1, 3).setValues([['Event', 'Days', 'Tab']]).setFontWeight('bold').setBackground('#e8f0fe');
+    e.setFrozenRows(1);
+    e.setColumnWidth(1, 260);
+    e.setColumnWidth(2, 200);
+    e.setColumnWidth(3, 220);
+    e.getRange(2, 1, 50, 3).setNumberFormat('@');
+    if (ss.getSheetByName(VOL_SHEET)) {
+      // Existing single-event Sheet: keep its Volunteers tab as the first event.
+      e.getRange(2, 1, 1, 3).setValues([['Regional', 'Wed,Thu,Fri,Sat', VOL_SHEET]]);
+    } else {
+      e.getRange(2, 1, 1, 3).setValues([['Event 1', 'Fri,Sat', '']]);
+    }
   }
   if (!ss.getSheetByName(USERS_SHEET)) {
     const u = ss.insertSheet(USERS_SHEET);
@@ -383,30 +412,69 @@ function ensureSheets_() {
   }
   if (!ss.getSheetByName(LOG_SHEET)) {
     const l = ss.insertSheet(LOG_SHEET);
-    l.getRange(1, 1, 1, 6).setValues([['Timestamp', 'User', 'Action', 'Volunteer', 'Day', 'Details']]).setFontWeight('bold');
+    l.getRange(1, 1, 1, 7).setValues([['Timestamp', 'User', 'Action', 'Volunteer', 'Day', 'Details', 'Event']]).setFontWeight('bold');
     l.setFrozenRows(1);
+  } else if (!ss.getSheetByName(LOG_SHEET).getRange(1, 7).getValue()) {
+    ss.getSheetByName(LOG_SHEET).getRange(1, 7).setValue('Event').setFontWeight('bold');
   }
 }
 
-function volSheet_() { return SpreadsheetApp.getActiveSpreadsheet().getSheetByName(VOL_SHEET); }
+// ---------- events ----------
+
+// Reads the Events tab: [{ name, days: ['Fri','Sat'], tab }]
+function getEvents_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(EVENTS_SHEET);
+  const last = sh.getLastRow();
+  const out = [];
+  if (last >= 2) {
+    sh.getRange(2, 1, last - 1, 3).getValues().forEach(function (r) {
+      const name = String(r[0] || '').trim();
+      if (!name) return;
+      const days = [];
+      String(r[1] || '').split(/[,;\/\s]+/).forEach(function (d) {
+        const nd = normDay_(d);
+        if (nd && days.indexOf(nd) < 0) days.push(nd);
+      });
+      days.sort(function (a, b) { return DAY_ORDER.indexOf(a) - DAY_ORDER.indexOf(b); });
+      let tab = String(r[2] || '').trim();
+      if (!tab) tab = ('Vol - ' + name).replace(/[\[\]*?:\/\\]/g, '-').slice(0, 95);
+      out.push({ name: name, days: days, tab: tab });
+    });
+  }
+  if (!out.length) throw new Error('The Events tab has no events. Add one row: Event | Days (for example Fri,Sat).');
+  return out;
+}
+
+function resolveEvent_(events, name) {
+  const want = String(name || '').trim().toLowerCase();
+  for (let i = 0; i < events.length; i++) if (events[i].name.toLowerCase() === want) return events[i];
+  return events[0];
+}
+
+function volSheet_(ev) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return ss.getSheetByName(ev.tab) || newVolSheet_(ss, ev.tab);
+}
 function usersSheet_() { return SpreadsheetApp.getActiveSpreadsheet().getSheetByName(USERS_SHEET); }
 
 function log_(who, action, v, details) {
   const l = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LOG_SHEET);
   const row = l.getLastRow() + 1;
-  const range = l.getRange(row, 1, 1, 6);
+  const range = l.getRange(row, 1, 1, 7);
   range.setNumberFormat('@');
   const actor = who.actor && who.actor !== who.name ? who.actor + ' (via ' + who.name + ' <' + who.email + '>)' : who.name + ' <' + who.email + '>';
   range.setValues([[stamp_(), actor, action,
-    v ? (v.first + ' ' + v.last).trim() : '', v ? v.day : '', details || '']]);
+    v ? (v.first + ' ' + v.last).trim() : '', v ? v.day : '', details || '', CUR_EV ? CUR_EV.name : '']]);
 }
 
+// Each event has its own revision counter (so polling one event is not disturbed by changes to another).
+function revKey_() { return 'REV:' + (CUR_EV ? CUR_EV.tab : ''); }
 function getRev_() {
-  return PropertiesService.getScriptProperties().getProperty('REV') || '0';
+  return PropertiesService.getScriptProperties().getProperty(revKey_()) || '0';
 }
 function bumpRev_() {
   const p = PropertiesService.getScriptProperties();
-  p.setProperty('REV', String((parseInt(p.getProperty('REV'), 10) || 0) + 1));
+  p.setProperty(revKey_(), String((parseInt(p.getProperty(revKey_()), 10) || 0) + 1));
 }
 
 function cell_(v) {

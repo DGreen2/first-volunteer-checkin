@@ -1,6 +1,6 @@
 // Service worker: lets the check-in page open with no internet.
 // Network first (so updates show up when online), cached copy as the fallback.
-const CACHE = 'ntp-shell-v2';
+const CACHE = 'ntp-shell-v3';
 const SHELL = ['./', 'index.html', 'logo.png', 'favicon.ico', 'favicon.png'];
 
 self.addEventListener('install', function (e) {
