@@ -1,9 +1,9 @@
-# FRC Volunteer Check-in System
+# FIRST Volunteer Check-in System
 
 A tablet-friendly volunteer check-in and name-tag printing app for FIRST Robotics Competition, FIRST Tech Challenge and
-FIRST LEGO League events, built by FIRST Long Island. A volunteer coordinator types a name, taps the person, and a 2" x 4" name tag prints on a Zebra
-printer. Event staff can watch check-in status live. It runs on a free stack: one static web page, one Google Sheet,
-and one Google Apps Script. There is no server to run and no build step.
+FIRST LEGO League events, built by FIRST Long Island. A volunteer coordinator types a name, taps the person, and a name tag (4" x 2" for FRC, 3" x 2" for FTC and FLL) prints on a Zebra
+printer. Event staff can watch check-in status live. It runs on a free stack: one static web page, plus a Google Sheet
+and Google Apps Script for each program. There is no server to run and no build step.
 
 Feel free to use it, change it, and share ideas with us.
 
@@ -25,9 +25,9 @@ http://localhost:8765/index.html. With the config values blank it runs in demo m
 view-only account.
 
 ## Set it up for your event
-Follow [SETUP.md](SETUP.md). In short: create a Google Sheet, paste `Code.gs` into its Apps Script, create a Google
+Follow [SETUP.md](SETUP.md). In short: for each program you run, create a Google Sheet, paste `Code.gs` into its Apps Script, create a Google
 OAuth client, put the two resulting values at the top of `docs/index.html`, and publish the `docs/` folder with GitHub Pages
-(free https). Install Zebra Browser Print on each tablet to print.
+(free https). Install Zebra Browser Print on each tablet to print. Programs, label sizes and logos are set in the `PROGRAMS` block at the top of `docs/index.html`; use only the programs you need.
 
 > The copy of `docs/index.html` in this repo contains the Long Island deployment's `SCRIPT_URL` and `GOOGLE_CLIENT_ID`.
 > Replace both with your own, and replace `docs/CNAME` (or delete it). Without your own values the page cannot reach your data.
@@ -62,7 +62,7 @@ this repo** (the `.gitignore` blocks CSV and Excel files).
 | `Code.gs` | Apps Script backend (one copy per program's Sheet) |
 | `SETUP.md` | Step-by-step setup |
 | `CHANGELOG.md` | Version history |
-| `frc_volunteer_roles.txt`, `frc_volunteer_key_roles.txt` | FRC role lists behind the walk-in role picker and the by-role status view (edit `KEY_ROLES` / `ROLE_GROUPS` in `index.html` to change the grouping) |
+| `frc_volunteer_roles.txt`, `frc_volunteer_key_roles.txt` | Role lists (currently the FRC roles, used by all programs) behind the walk-in role picker and the by-role status view (edit `KEY_ROLES` / `ROLE_GROUPS` in `index.html` to change the grouping) |
 | `run-local.bat` | Local test server (Windows) |
 
 ## Status
