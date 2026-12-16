@@ -26,6 +26,12 @@ view-only account.
    - Any other static host works too (the site is just `index.html`, `sw.js`, `logo.png`), as long as it is **https**: Google sign-in and the offline cache (service worker) both require it.
 3. To update the site later, commit and push; Pages republishes in about a minute. Staff may need to reload once to pick up the new version.
 
+## 3b. Programs and events (FRC / FTC / FLL)
+- Do steps 1 and 2 **once per program**: a separate Sheet + Apps Script for each (so each program's data and `Users` list stay separate). All of them can use the **same** OAuth client ID (set it as `OAUTH_CLIENT_ID` in each script).
+- Put each program's `/exec` URL in the `PROGRAMS` block near the top of `docs/index.html` (`url: ""` means "not set up yet"). The program lists on the page, the label size/logo and the role lists live in that block too.
+- Each Sheet has an **Events** tab, created on first use: `Event | Days | Tab`. Add one row per event (for example `Spring Qualifier`, `Fri,Sat`). The page lists these events; each event's volunteers live on their own tab (named `Vol - <event>`, created automatically; leave `Tab` blank unless you want a specific tab name). Import the VMS CSV into each event after choosing it. At the end of the season, delete the Sheets.
+- On the tablet, tap the program/event button at the left of the top bar to switch. The same tablets and printers work for all programs; when you swap between label sizes (4 x 2 and 3 x 2), load the labels and recalibrate the printer.
+
 ## 4. Users
 Edit the `Users` tab (`Email | Role`). Roles: `editor` (check in, undo, reprint, walk-ins, import) or `viewer` (status and lists only; the server only sends viewers names, roles and check-in status).
 
@@ -33,7 +39,7 @@ Add your volunteer coordinator(s) as `editor` and staff who only need to watch p
 
 ## 5. Printers (each tablet)
 1. Install **Zebra Browser Print** and make the ZD printer the default Browser Print printer.
-2. In the app: gear icon > Printing = *Zebra Browser Print*, set the printer resolution (default 300 dpi; choose 203 only if the printer is 203 dpi, because the resolution must match the printer), then **Print test label**.
+2. In the app: gear icon > Printing = *Zebra Browser Print* (the default is *Preview only*, which shows the label on screen without printing), set the printer resolution (default 203 dpi; choose 300 only if your printer is a 300 dpi model, because the resolution must match the printer), then **Print test label**.
 3. Fallback: Printing = *Browser print*, install the Zebra Windows driver with a 4" x 2" label size, and start Edge/Chrome with `--kiosk-printing`.
 Labels are 2" x 4" (landscape).
 

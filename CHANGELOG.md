@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.5.0 (2026-12-15) - FRC, FTC and FLL in one app
+- **Programs:** the page now supports FRC, FTC and FLL. Each program has its **own Google Sheet + Apps Script** (own data, own `Users` access list). Choose the program (and event) with the button at the left of the top bar; the tablet remembers the last choice. FTC and FLL show "not set up yet" until their web app URLs are added to `PROGRAMS` near the top of `docs/index.html`.
+- **Events:** each Sheet has an **Events** tab (`Event | Days | Tab`). Every event gets its own tab of volunteers (created automatically), its own check-in status and its own import, so event 1 (Saturday) and event 2 (Sunday) need no re-importing. Add events by adding rows.
+- **Days:** Wed and Sun added (FRC Wed-Sat; FTC/FLL Fri setup + Sat/Sun). The day buttons come from the event's `Days`.
+- **Labels:** per-program size and logo. FRC stays 4 x 2 in with the FLI logo; FTC and FLL are 3 x 2 in with the BIOBUZZ / BIOGLOW logo and the **event name** along the bottom. Text shrinks a little if a long role needs the room. (The "Presented by RTX" strip was cropped from the FTC logo to fit.)
+- FTC and FLL use the same role lists and key roles as FRC for now (edit `PROGRAMS` in `docs/index.html` to give them their own).
+- Settings: **Left offset for 3-inch labels (mm)**. The printer centres narrow labels on its 4-inch print head, so the tag may need shifting right; test and set this per tablet.
+- Defaults for new tablets: printer resolution **203 dpi** and printing = **Preview only** (a tablet that has already saved its settings keeps them). Choose *Zebra Browser Print* in Settings on a tablet that has the printer.
+- The page title and login screen now say "FIRST Long Island Volunteer Check-in".
+- **Backend (`Code.gs`) must be redeployed** on the FRC Sheet. The existing `Volunteers` tab becomes the first event ("Regional") of the new Events tab, so no data moves. The Log tab gains an Event column.
+
 ## v0.4.1 (2026-11-30)
 - Added a favicon (the same 16x16 icon firstinspires.org uses) for the browser tab. New files in `docs/`: `favicon.ico`, `favicon.png`. Offline cache version bumped.
 

@@ -1,13 +1,14 @@
 # FRC Volunteer Check-in System
 
-A tablet-friendly volunteer check-in and name-tag printing app for FIRST Robotics Competition events, built by
-FIRST Long Island. A volunteer coordinator types a name, taps the person, and a 2" x 4" name tag prints on a Zebra
+A tablet-friendly volunteer check-in and name-tag printing app for FIRST Robotics Competition, FIRST Tech Challenge and
+FIRST LEGO League events, built by FIRST Long Island. A volunteer coordinator types a name, taps the person, and a 2" x 4" name tag prints on a Zebra
 printer. Event staff can watch check-in status live. It runs on a free stack: one static web page, one Google Sheet,
 and one Google Apps Script. There is no server to run and no build step.
 
 Feel free to use it, change it, and share ideas with us.
 
 ## What it does
+- **Three programs, many events:** FRC, FTC and FLL share one web page. Each program has its own Google Sheet (so its own data and its own access list), and each event gets its own tab, so back-to-back events need no re-importing. Labels adapt per program (size, logo, event name).
 - **Fast check-in:** search by first or last name with a big on-screen keyboard (bottom or right side, or hidden if you have a physical keyboard), tap the volunteer, tap **Check in & print**.
 - **Volunteer card:** name, all roles, shirt size, years of service, YPP and consent status, minor flag, email. Edit any info with the pencil button.
 - **Smart tag printing:** volunteers who already had a tag printed on another day with the same role get **Check in (tag already printed)**; lost tags can be reprinted.
@@ -58,7 +59,7 @@ this repo** (the `.gitignore` blocks CSV and Excel files).
 | Path | What |
 |------|------|
 | `docs/` | The website (what GitHub Pages publishes): `index.html`, `sw.js`, `logo.png`, `CNAME` |
-| `Code.gs` | Apps Script backend |
+| `Code.gs` | Apps Script backend (one copy per program's Sheet) |
 | `SETUP.md` | Step-by-step setup |
 | `CHANGELOG.md` | Version history |
 | `frc_volunteer_roles.txt`, `frc_volunteer_key_roles.txt` | FRC role lists behind the walk-in role picker and the by-role status view (edit `KEY_ROLES` / `ROLE_GROUPS` in `index.html` to change the grouping) |
