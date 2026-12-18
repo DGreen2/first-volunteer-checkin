@@ -10,7 +10,7 @@ view-only account.
 1. Create a new Google Sheet in your organization's Google Workspace (for example "Volunteer Check-in"). Do **not** share it with the check-in staff; they only need the web app.
 2. **Extensions > Apps Script**, paste `Code.gs`, Save.
 3. **Project Settings > Script Properties**: add `OAUTH_CLIENT_ID` = (the client ID from step 2 below). `ALLOWED_DOMAIN` = your Workspace domain (the default is `firstlongisland.org`, so set this).
-4. **Deploy > New deployment > Web app**: Execute as **Me**, Who has access **Anyone**. Then copy the **Web app URL** shown after deploying (use its **Copy** link). It ends in `/exec` and looks like `https://script.google.com/a/macros/YOUR-DOMAIN/s/AKfy.../exec`. This is the value for `SCRIPT_URL` in step 3. Do **not** use the *Deployment ID* shown above it; that is only part of the URL. You can see the URL again any time under **Deploy > Manage deployments**. If "Anyone" is not offered for Who has access, ask your Workspace admin, because the page cannot reach the script with "Anyone within your domain". After changing `Code.gs`, redeploy with **Deploy > Manage deployments > pencil icon > Version: New version > Deploy** (the URL stays the same).
+4. **Deploy > New deployment > Web app**: Execute as **Me**, Who has access **Anyone**. Then copy the **Web app URL** shown after deploying (use its **Copy** link). It ends in `/exec` and looks like `https://script.google.com/a/macros/YOUR-DOMAIN/s/AKfy.../exec`. This is the value for `SCRIPT_URL` in step 3. Do **not** use the *Deployment ID* shown above it; that is only part of the URL. You can see the URL again any time under **Deploy > Manage deployments**. If "Anyone" is not offered for Who has access, ask your Workspace admin, because the page cannot reach the script with "Anyone within your domain". After changing `Code.gs` (it has a `BACKEND_VERSION` near the top that the page shows in Settings), redeploy with **Deploy > Manage deployments > pencil icon > Version: New version > Deploy** (the URL stays the same).
 5. Run any request once (or open the web page and sign in). The `Volunteers`, `Users` and `Log` tabs are created automatically, and the `Users` tab is seeded with the script owner as `editor`.
 
 ## 2. Google sign-in (OAuth client)
@@ -33,7 +33,7 @@ view-only account.
 - On the tablet, tap the program/event button at the left of the top bar to switch. The same tablets and printers work for all programs; when you swap between label sizes (4 x 2 and 3 x 2), load the labels and recalibrate the printer.
 
 ## 4. Users
-Edit the `Users` tab (`Email | Role`). Roles: `editor` (check in, undo, reprint, walk-ins, import) or `viewer` (status and lists only; the server only sends viewers names, roles and check-in status).
+Edit the `Users` tab (`Email | Role`). Roles: `editor` (check in, undo, reprint, walk-ins, edit, delete, import) or `viewer` (status and lists only; the server only sends viewers names, roles and check-in status).
 
 Add your volunteer coordinator(s) as `editor` and staff who only need to watch progress (for example your PDP) as `viewer`. Adding someone here does not send any "shared with you" email.
 
@@ -44,7 +44,7 @@ Add your volunteer coordinator(s) as `editor` and staff who only need to watch p
 Labels are 2" x 4" (landscape).
 
 ## 6. Importing volunteers
-Sign in as editor > **Import** > choose the VMS CSV. Rows with no day are ignored; multiple roles for one person on one day are merged. Review the preview, then **Import now**. Re-importing later is safe: it adds new people, updates changed info, and never changes check-in status.
+Sign in as editor > **Import** > choose the VMS CSV. Rows with no day are ignored; multiple roles for one person on one day are merged. Review the preview, then **Import now**. Re-importing later is safe: it adds new people, updates changed info, and never changes check-in status. It also lists anyone who is in the database but missing from the new file (for example someone who dropped out); you can tick them to remove them. Nothing is removed unless you tick it.
 
 ## Using it
 - Pick the day (Thu / Fri / Sat), type a name with the on-screen keys, tap the volunteer.

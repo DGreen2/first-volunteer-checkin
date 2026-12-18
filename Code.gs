@@ -28,6 +28,8 @@ const EVENTS_SHEET = 'Events';
 const LOG_SHEET = 'Log';
 const USERS_SHEET = 'Users';
 const DEFAULT_DOMAIN = 'firstlongisland.org';
+// Backend version. Bump this whenever Code.gs changes. The page shows it (Settings, and the Online badge) and warns when it is older than the page expects.
+const BACKEND_VERSION = '0.5.6';
 const DAY_ORDER = ['Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 let CUR_EV = null; // the event this request is working on (set in doPost)
 
@@ -61,6 +63,8 @@ const COLS = [
   ['lastActionId', 'Last Action ID']
 ];
 const KEYS = COLS.map(function (c) { return c[0]; });
+const HDR_BY_KEY = {};
+COLS.forEach(function (c) { HDR_BY_KEY[c[0]] = c[1]; });
 const HEADERS = COLS.map(function (c) { return c[1]; });
 // Info fields that import / walk-in may set (everything except the app-managed check-in fields)
 const INFO_KEYS = ['day', 'first', 'legalFirst', 'last', 'role', 'email', 'minor', 'shirt', 'years', 'ypp',
@@ -69,7 +73,7 @@ const INFO_KEYS = ['day', 'first', 'legalFirst', 'last', 'role', 'email', 'minor
 const VIEWER_KEYS = ['id', 'day', 'first', 'last', 'role', 'start', 'checkedIn', 'checkedInAt'];
 
 function doGet() {
-  return json_({ ok: true, message: 'FIRST Long Island Volunteer Check-in API is running. Open the web page to use it.' });
+  return json_({ ok: true, backend: BACKEND_VERSION, message: 'FIRST Long Island Volunteer Check-in API v' + BACKEND_VERSION + ' is running. Open the web page to use it.' });
 }
 
 function doPost(e) {
@@ -96,7 +100,7 @@ function doPost(e) {
     CUR_EV = resolveEvent_(events, req.event);
     const sh = volSheet_(CUR_EV);
     const action = String(req.action || '');
-    const out = { ok: true, role: who.role, user: who.name, email: who.email,
+    const out = { ok: true, backend: BACKEND_VERSION, role: who.role, user: who.name, email: who.email,
       event: CUR_EV.name, events: events.map(function (e) { return { name: e.name, days: e.days }; }) };
 
     if (action === 'list') {
@@ -113,6 +117,8 @@ function doPost(e) {
       out.result = addWalkin_(sh, who, req);
     } else if (action === 'edit') {
       out.result = editVolunteer_(sh, who, req);
+    } else if (action === 'delete') {
+      out.result = deleteVolunteer_(sh, who, req);
     } else if (action === 'import') {
       out.result = importRows_(sh, who, req);
     } else {
@@ -209,6 +215,17 @@ function editVolunteer_(sh, who, req) {
   return { status: 'ok' };
 }
 
+// Removes one person-day row from the Sheet (editors only). Safe to repeat: if the row is already gone it does nothing.
+function deleteVolunteer_(sh, who, req) {
+  const hit = findRowById_(sh, req.id);
+  if (!hit) return { status: 'ok', note: 'already gone' };
+  const v = hit.item;
+  sh.deleteRow(hit.row);
+  bumpRev_();
+  log_(who, 'delete', v, (v.checkedIn === 'TRUE' ? 'was checked in; ' : '') + 'row removed');
+  return { status: 'ok' };
+}
+
 // req.volunteer = info fields, req.id (client generated), req.checkIn (bool), req.at
 function addWalkin_(sh, who, req) {
   const id = String(req.id || '').slice(0, 64) || Utilities.getUuid();
@@ -234,7 +251,7 @@ function addWalkin_(sh, who, req) {
 
 /**
  * Upsert by Email + Day (or Name + Day when there is no email). Never touches check-in fields.
- * req.rows = array of info objects, req.dryRun = true to only count.
+ * req.rows = array of info objects, req.dryRun = true to only count, req.remove = ids of missing people to delete.
  */
 function importRows_(sh, who, req) {
   const incoming = (req.rows || []).map(function (r) {
@@ -261,29 +278,53 @@ function importRows_(sh, who, req) {
     const label = (v.first + ' ' + v.last).trim() + ' (' + v.day + ')';
     if (!cur) {
       v.id = Utilities.getUuid();
-      added.push(label);
+      added.push(label + (v.role ? ' - ' + v.role : ''));
       newRows.push(v);
       byKey[k] = v;
       return;
     }
     const diffs = INFO_KEYS.filter(function (f) { return String(cur[f] || '') !== String(v[f] || ''); });
     if (!diffs.length) { unchanged++; return; }
-    changed.push(label + ': ' + diffs.join(', '));
+    changed.push(label + ': ' + diffs.map(function (f) {
+      const sh40 = function (x) { x = String(x || ''); return x.length > 40 ? x.slice(0, 40) + '...' : x; };
+      return HDR_BY_KEY[f] + ' "' + sh40(cur[f]) + '" -> "' + sh40(v[f]) + '"';
+    }).join('; '));
     diffs.forEach(function (f) { cur[f] = v[f]; });
     updates.push({ row: rowOf[cur.id], item: cur });
   });
 
-  const missing = existing.filter(function (v) {
+  // People in the database but not in the file (walk-ins are never listed). The editor may tick some to remove.
+  const missingItems = existing.filter(function (v) {
     return v.walkin !== 'TRUE' && !seen[personKey_(v)];
-  }).map(function (v) { return (v.first + ' ' + v.last).trim() + ' (' + v.day + ')'; });
+  });
+  const missing = missingItems.map(function (v) {
+    return { id: v.id, name: (v.first + ' ' + v.last).trim(), day: v.day, role: v.role,
+      checkedIn: v.checkedIn === 'TRUE', at: v.checkedInAt };
+  });
 
   const summary = { status: 'ok', dryRun: !!req.dryRun, added: added, changed: changed, unchanged: unchanged, missing: missing };
   if (req.dryRun) return summary;
 
   updates.forEach(function (u) { if (u.row) writeRow_(sh, u.row, u.item); });
   if (newRows.length) writeRows_(sh, sh.getLastRow() + 1, newRows.map(toRow_));
+
+  // Remove the people the editor ticked. Only people who are really missing from the file can be removed.
+  const wanted = {};
+  (req.remove || []).forEach(function (id) { wanted[String(id)] = true; });
+  const toRemove = missingItems.filter(function (v) { return wanted[v.id]; });
+  let removed = 0;
+  if (toRemove.length) {
+    const rows = rowIndex_(sh);
+    toRemove.map(function (v) { return rows[v.id]; }).filter(Boolean)
+      .sort(function (a, b) { return b - a; })   // bottom first so row numbers stay valid
+      .forEach(function (r) { sh.deleteRow(r); removed++; });
+    toRemove.forEach(function (v) {
+      log_(who, 'delete', v, 'removed by import' + (v.checkedIn === 'TRUE' ? ' (was checked in)' : ''));
+    });
+  }
+  summary.removed = removed;
   bumpRev_();
-  log_(who, 'import', null, added.length + ' added, ' + changed.length + ' changed, ' + unchanged + ' unchanged, ' + missing.length + ' not in file');
+  log_(who, 'import', null, added.length + ' added, ' + changed.length + ' changed, ' + unchanged + ' unchanged, ' + missing.length + ' not in file, ' + removed + ' removed');
   return summary;
 }
 

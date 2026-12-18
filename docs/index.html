@@ -173,7 +173,8 @@ pre.sm{background:var(--bg);padding:10px;border-radius:10px;font-size:14px;max-h
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 // ============ VERSION ============
-const APP_VERSION = "v0.5.3 (2026-12-17)";
+const APP_VERSION = "v0.5.6 (2026-12-18)";
+const EXPECTED_BACKEND = "0.5.6"; // the Code.gs (backend) version this page needs; bump together with BACKEND_VERSION in Code.gs when Code.gs changes
 document.querySelectorAll(".ver").forEach(el => el.textContent = APP_VERSION);
 
 // ============ CONFIG ============
@@ -258,6 +259,7 @@ const S = {
   queue: load("queue", []).map(a => Object.assign({ program: "frc", event: "" }, a)), // actions waiting to sync (each remembers its program + event)
   program: load("program", null), events: load("events", {}), eventSel: load("eventSel", {}), roles: load("roles", {}),
   roster: [],                                            // base + queue applied (what the UI shows)
+  loaded: {}, backendVer: load("backend", {}),          // which program+event lists have loaded this session; backend version per program
   day: load("day", null),
   query: "",
   role: null, user: "", email: "",
@@ -291,6 +293,7 @@ function applyAction(items, a) {
     }
     return;
   }
+  if (a.action === "delete") { const i = items.findIndex(x => x.id === p.id); if (i >= 0) items.splice(i, 1); return; }
   const v = items.find(x => x.id === p.id);
   if (!v) return;
   if (a.action === "edit") { Object.assign(v, p.changes); return; }
@@ -424,7 +427,7 @@ function demoApi(action, d, ctx) {
   let srv = load(skey, null);
   if (!srv || srv.v !== 6) { srv = ctx.program === "frc" || !DEMO_EVENTS[ctx.program] ? demoSeed() : demoSeedSimple(ctx.program, evs.indexOf(evObj)); save(skey, srv); } // reseed when the demo data format changes
   const viewer = new URLSearchParams(location.search).get("demo") === "viewer";
-  const out = { ok: true, role: viewer ? "viewer" : "editor", user: viewer ? "Demo Viewer" : "Demo Editor", email: "demo@firstlongisland.org", event: evObj.name, events: evs };
+  const out = { ok: true, role: viewer ? "viewer" : "editor", user: viewer ? "Demo Viewer" : "Demo Editor", email: "demo@firstlongisland.org", backend: EXPECTED_BACKEND, event: evObj.name, events: evs };
   const key = v => ((v.email || (v.first + "|" + v.last)).toLowerCase()) + "#" + v.day;
   const find = id => srv.items.find(x => x.id === id);
   const write = () => { srv.rev++; save(skey, srv); };
@@ -452,6 +455,8 @@ function demoApi(action, d, ctx) {
       srv.items.push(v); write();
     }
     out.result = { status: "ok" };
+  } else if (action === "delete") {
+    srv.items = srv.items.filter(x => x.id !== d.id); write(); out.result = { status: "ok" };
   } else if (action === "edit") {
     const v = find(d.id);
     if (!v) out.result = { status: "missing", message: "Volunteer not found." };
@@ -463,18 +468,27 @@ function demoApi(action, d, ctx) {
   } else if (action === "import") {
     const byKey = {}; srv.items.forEach(v => byKey[key(v)] = v);
     const seen = {}, added = [], changed = []; let unchanged = 0; const fresh = [];
+    const fld = { first: "Preferred First Name", legalFirst: "Legal First Name", last: "Last Name", role: "Role", email: "Email", minor: "Minor", shirt: "Shirt Size", years: "Years of Service", ypp: "FIRST Youth Protection Policy", consent: "Consent & Release Status", shadow: "Shadow/Trainee", pronouns: "Personal Pronouns", languages: "Languages Spoken", dietary: "Dietary Restrictions/Allergies", accommodations: "Self-Reported Accommodations", day: "Day", start: "Start Time", end: "End Time" };
+    const s40 = x => { x = String(x || ""); return x.length > 40 ? x.slice(0, 40) + "..." : x; };
     (d.rows || []).forEach(r => {
       r = Object.assign({}, r, { day: normDay(r.day) });
       if (!r.day || !(r.first || r.last)) return;
       const k = key(r); seen[k] = 1; const cur = byKey[k]; const label = fullName(r) + " (" + r.day + ")";
-      if (!cur) { r.id = "demo-" + uuid(); added.push(label); fresh.push(r); byKey[k] = r; return; }
+      if (!cur) { r.id = "demo-" + uuid(); added.push(label + (r.role ? " - " + r.role : "")); fresh.push(r); byKey[k] = r; return; }
       const diffs = INFO_KEYS.filter(f => String(cur[f] || "") !== String(r[f] || ""));
       if (!diffs.length) { unchanged++; return; }
-      changed.push(label + ": " + diffs.join(", ")); if (!d.dryRun) diffs.forEach(f => cur[f] = r[f]);
+      changed.push(label + ": " + diffs.map(f => fld[f] + ' "' + s40(cur[f]) + '" -> "' + s40(r[f]) + '"').join("; ")); if (!d.dryRun) diffs.forEach(f => cur[f] = r[f]);
     });
-    const missing = srv.items.filter(v => v.walkin !== "TRUE" && !seen[key(v)]).map(v => fullName(v) + " (" + v.day + ")");
-    if (!d.dryRun) { fresh.forEach(r => srv.items.push(Object.assign({ checkedIn: "", checkedInAt: "", checkedInBy: "", printCount: "", lastActionId: "" }, r))); write(); }
-    out.result = { status: "ok", dryRun: !!d.dryRun, added, changed, unchanged, missing };
+    const missItems = srv.items.filter(v => v.walkin !== "TRUE" && !seen[key(v)]);
+    const missing = missItems.map(v => ({ id: v.id, name: fullName(v), day: v.day, role: v.role, checkedIn: v.checkedIn === "TRUE", at: v.checkedInAt }));
+    let removed = 0;
+    if (!d.dryRun) {
+      fresh.forEach(r => srv.items.push(Object.assign({ checkedIn: "", checkedInAt: "", checkedInBy: "", printCount: "", lastActionId: "" }, r)));
+      const gone = new Set(missItems.filter(v => (d.remove || []).includes(v.id)).map(v => v.id)); removed = gone.size;
+      if (removed) srv.items = srv.items.filter(v => !gone.has(v.id));
+      write();
+    }
+    out.result = { status: "ok", dryRun: !!d.dryRun, added, changed, unchanged, missing, removed };
   }
   out.rev = srv.rev;
   if (d.ifRev && String(d.ifRev) === String(srv.rev) && action === "list") out.unchanged = true;
@@ -532,7 +546,7 @@ async function sync() {
         const ctx = { program: S.program, event: curEvent() };
         try {
           const out = await api("list", sent ? {} : { ifRev: S.rev }, ctx);
-          setOnline(true); S.authNeeded = false; applyRole(out, ctx.program); applyEvents(out, ctx); S.lastUpdate = new Date();
+          setOnline(true); S.authNeeded = false; applyRole(out, ctx.program); applyEvents(out, ctx); S.lastUpdate = new Date(); S.loaded[ctx.program + "|" + (out.event || "")] = true;
           // (if the user switched program/event while this was loading, the next sync loads the new one)
           if (ctx.program === S.program && out.event === curEvent() && !out.unchanged) setBase(out.items, out.rev);
         } catch (e) {
@@ -547,8 +561,26 @@ async function sync() {
     if (S.again) { S.again = false; setTimeout(sync, 0); }
   }
 }
+const cmpVer = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d < 0 ? -1 : 1; } return 0; };
+function backendInfo(prog) { // is this program's Apps Script (Code.gs) the version the page expects?
+  const v = S.backendVer[prog], name = (PROGRAMS[prog] || {}).short || "";
+  if (!v) return { ok: true, text: "Backend " + name + ": not checked yet" };
+  if (v === "unknown") return { ok: false, text: "Backend " + name + ": older version (no version number). Update Code.gs and redeploy." };
+  const c = cmpVer(v, EXPECTED_BACKEND);
+  if (c < 0) return { ok: false, text: "Backend " + name + ": v" + v + " is older than this page expects (v" + EXPECTED_BACKEND + "). Update Code.gs and redeploy." };
+  if (c > 0) return { ok: false, text: "Backend " + name + ": v" + v + " is newer than this page (v" + EXPECTED_BACKEND + "). Refresh the page." };
+  return { ok: true, text: "Backend " + name + ": v" + v + " (up to date)" };
+}
+const loadedNow = () => !!S.loaded[S.program + "|" + curEvent()];
+function emptyNote() { // what to show instead of "no volunteers" while the list has not arrived yet
+  if (S.roster.length || loadedNow()) return null;
+  if (!S.program) return "Choose a program and event to load the volunteer list.";
+  return S.authNeeded ? "Sign in to load the volunteer list." : !S.online ? "Offline - the volunteer list will load when the connection returns."
+    : S.lastErr ? "Could not load the volunteer list yet. Tap the status badge at the top to see why." : "Loading volunteer list...";
+}
 function applyRole(out, prog) {
   if (!out || !out.role) return;
+  if ((S.backendVer[prog] || "") !== (out.backend || "unknown")) { S.backendVer[prog] = out.backend || "unknown"; save("backend", S.backendVer); }
   S.roles[prog] = out.role; save("roles", S.roles);
   if (prog !== S.program) return;
   if (S.role !== out.role || S.user !== out.user) {
@@ -637,6 +669,7 @@ function renderSync() {
   else if (S.syncing && n) { t = "Syncing " + n + "..."; c = "warn"; }
   else if (n) { t = n + " waiting to sync"; c = "warn"; }
   el.textContent = t; el.className = c;
+  el.title = S.program ? backendInfo(S.program).text : "";
 }
 function renderBanner() {
   const b = $("banner");
@@ -662,7 +695,7 @@ function renderHome() {
       ${isMinor(v) ? '<span class="tag minor">MINOR</span>' : ""}${v.walkin === "TRUE" ? '<span class="tag walk">WALK-IN</span>' : ""}${tagInfo(v) ? '<span class="tag has">HAS TAG</span>' : ""}
       ${v.checkedIn === "TRUE" ? '<span class="tag">&#10003; ' + esc(hhmm(v.checkedInAt)) + "</span>" : ""}
     </div>`).join("") + (items.length > 80 ? '<div class="empty">Keep typing to narrow the list...</div>' : "")
-    : `<div class="empty">${dayItems().length ? "No matches for \"" + esc(S.query) + "\"" : "No volunteers loaded for " + S.day + " yet. Use Import."}</div>`;
+    : `<div class="empty">${dayItems().length ? "No matches for \"" + esc(S.query) + "\"" : (emptyNote() || "No volunteers loaded for " + S.day + " yet. Use Import.")}</div>`;
   renderPad();
 }
 const KEYS_QWERTY = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"], KEYS_ABC = ["ABCDEFGHI", "JKLMNOPQR", "STUVWXYZ"];
@@ -761,6 +794,7 @@ function openCard(id, msg) {
              : tag ? `<button class="good" data-act="checkonly" data-id="${esc(id)}">Check in (tag already printed)</button>
                       <button class="primary" data-act="checkprint" data-id="${esc(id)}">Check in &amp; print new tag</button>`
              : `<button class="good" data-act="checkprint" data-id="${esc(id)}">Check in &amp; print</button>`}
+      <button class="ghost small" data-act="delete" data-id="${esc(id)}" style="color:var(--red)">Delete</button>
       <button class="ghost ${done ? "" : "small"}" data-act="closeModal">${done ? "Close" : "Cancel"}</button>
     </div>`);
 }
@@ -779,6 +813,12 @@ async function doReprint(id) {
   const v = getV(id);
   try { await printTag(v); enqueue("reprint", { id }); hideModal(); toast("Reprinted: " + fullName(v)); }
   catch (e) { openCard(id, "Print failed: " + e.message); }
+}
+async function doDelete(id) {
+  const v = getV(id); if (!v) return;
+  if (await confirmBox("Delete " + fullName(v) + " (" + v.day + ")? This removes their " + v.day + " row from the Google Sheet Database" + (v.checkedIn === "TRUE" ? " (they are checked in)" : "") + ". Their other days are not affected.", "Yes, delete", true)) {
+    enqueue("delete", { id }); hideModal(); toast("Deleted: " + fullName(v));
+  }
 }
 async function doUndo(id) {
   const v = getV(id);
@@ -842,7 +882,7 @@ function roleRow(kind, name, people, cls, label) {
 }
 function rolesBody() {
   const r = computeRoles();
-  if (!dayItems().length) return '<div class="empty">No volunteers for ' + S.day + ".</div>";
+  if (!dayItems().length) return '<div class="empty">' + (emptyNote() || "No volunteers for " + S.day + ".") + "</div>";
   return (PROG().keyRoles.length ? roleRow("group", r.key.name, r.key.people, "top rgrp", "Key Volunteer Roles") : "") +
     r.groups.map(g => roleRow("group", g.name, g.people, "top rgrp", g.name === "Other" ? "All other roles" : g.name)).join("");
 }
@@ -908,7 +948,7 @@ function openWalkin(editId) {
       : `<input data-f="${k}" autocomplete="off" ${im} value="${esc(val)}">`) + "</div>";
   };
   showModal(`<h2>${ev ? "Edit " + esc(fullName(ev)) + " (" + esc(ev.day) + ")" : "Add walk-in (" + S.day + ")"}</h2>
-    <div style="color:var(--mut);font-size:16px">${ev ? "Changes are saved to the same row in the Sheet." : "All fields are optional except at least a first or last name."}</div>
+    <div style="color:var(--mut);font-size:16px">${ev ? "Changes are saved to the same row in the Google Sheet Database." : "All fields are optional except at least a first or last name."}</div>
     <datalist id="roleList">${PROG().roles.map(r => `<option value="${esc(r)}">`).join("")}</datalist>
     <div class="grid2">${FIELD_DEFS.map(fld).join("")}</div><div id="wErr" class="err"></div>
     <div class="btns">${ev ? `<button class="good" data-act="editsave">Save changes</button><button class="ghost" data-act="editcancel">Cancel</button>`
@@ -977,12 +1017,16 @@ function csvToVolunteers(text) {
   const hi = rows.findIndex(r => r.some(c => c.trim().toLowerCase() === "last name") && r.some(c => c.trim().toLowerCase() === "role"));
   if (hi < 0) throw new Error("Could not find the header row (needs 'Last Name' and 'Role' columns).");
   const idx = {}; rows[hi].forEach((h, i) => { const k = CSV_MAP[h.trim().toLowerCase()]; if (k) idx[k] = i; });
-  const merged = {}, order = []; let ignored = 0;
-  rows.slice(hi + 1).forEach(r => {
+  const merged = {}, order = [], ignoredRows = []; let ignored = 0;
+  rows.slice(hi + 1).forEach((r, ri) => {
     if (r.every(c => !c.trim())) return;
     const v = {}; INFO_KEYS.forEach(k => v[k] = idx[k] === undefined ? "" : (r[idx[k]] || "").trim());
-    v.day = normDay(v.day);
-    if (!v.day || !(v.first || v.legalFirst || v.last)) { ignored++; return; }
+    const rawDay = v.day; v.day = normDay(v.day);
+    if (!v.day || !(v.first || v.legalFirst || v.last)) {
+      ignored++;
+      const who = (fullName(v) || v.email || "(blank)"), why = !(v.first || v.legalFirst || v.last) ? "no name" : rawDay ? 'day "' + rawDay + '" not recognized' : "no day";
+      ignoredRows.push("Row " + (hi + ri + 2) + ": " + who + " - " + why); return;
+    }
     if (!v.first) v.first = v.legalFirst;
     const key = (v.email.toLowerCase() || (v.first + "|" + v.last).toLowerCase()) + "#" + v.day;
     const m = merged[key];
@@ -994,12 +1038,13 @@ function csvToVolunteers(text) {
     if ((parseInt(v.years, 10) || 0) > (parseInt(m.years, 10) || 0)) m.years = v.years;
     ["shirt", "ypp", "dietary", "accommodations"].forEach(k => { if (!m[k] && v[k]) m[k] = v[k]; });
   });
-  return { rows: order.map(k => merged[k]), ignored };
+  return { rows: order.map(k => merged[k]), ignored, ignoredRows };
 }
 function openImport() {
-  showModal(`<h2>Import volunteers (CSV)</h2><p>Choose the export from the volunteer system. Existing people are updated; check-in status is never changed. Rows with no day are ignored.</p>
+  showModal(`<h2>Import volunteers (CSV)</h2><p>Choose the export from the volunteer system. New people are added and existing people are updated; check-in status is never changed. You will also see anyone who is in the database but not in the file, and can tick them to remove them (for example volunteers who dropped out). Rows with no day are ignored.</p>
     <div class="btns"><button class="primary" data-act="pickcsv">Choose CSV file</button><button class="ghost small" data-act="closeModal">Cancel</button></div>`);
 }
+function updImportBtn() { const b = $("impGo"); if (!b) return; const n = document.querySelectorAll(".mchk:checked").length; b.textContent = n ? "Import and remove " + n : "Import now"; }
 async function onCsvChosen(file) {
   if (!file) return;
   try {
@@ -1007,15 +1052,28 @@ async function onCsvChosen(file) {
     showModal(`<h2>Checking file...</h2>`);
     await flushBeforeImport();
     const out = await api("import", { rows: parsed.rows, dryRun: true });
-    const r = out.result;
+    const r = out.result, miss = r.missing || [];
+    const list = (arr, n) => esc(arr.slice(0, n).join("\n")) + (arr.length > n ? "\n..." : "");
+    const known = S.roster.filter(v => v.walkin !== "TRUE").length;
+    const many = miss.length >= 5 && miss.length > known * 0.25;
     showModal(`<h2>Import preview</h2>
       <div class="stats"><div class="stat"><b>${r.added.length}</b><small>New</small></div><div class="stat"><b>${r.changed.length}</b><small>Changed</small></div><div class="stat"><b>${r.unchanged}</b><small>Unchanged</small></div></div>
-      <div style="color:var(--mut);font-size:16px">${parsed.rows.length} person-days in file; ${parsed.ignored} row(s) ignored (no day or no name). ${r.missing.length} volunteer(s) in the sheet are not in this file (they are kept).</div>
-      ${r.added.length ? `<h3 style="margin:12px 0 4px">New</h3><pre class="sm">${esc(r.added.slice(0, 60).join("\n"))}${r.added.length > 60 ? "\n..." : ""}</pre>` : ""}
-      ${r.changed.length ? `<h3 style="margin:12px 0 4px">Changed</h3><pre class="sm">${esc(r.changed.slice(0, 60).join("\n"))}${r.changed.length > 60 ? "\n..." : ""}</pre>` : ""}
+      <div style="color:var(--mut);font-size:16px">${parsed.rows.length} person-days in the file.</div>
+      ${parsed.ignored ? `<details style="margin:8px 0;color:var(--mut);font-size:16px"><summary>${parsed.ignored} row(s) in the file were ignored (no day or no name)</summary><pre class="sm">${esc(parsed.ignoredRows.join("\n"))}</pre></details>` : ""}
+      ${r.added.length ? `<h3 style="margin:12px 0 4px">New volunteers to be added to the database (${r.added.length})</h3><pre class="sm">${list(r.added, 60)}</pre>` : ""}
+      ${r.changed.length ? `<h3 style="margin:12px 0 4px">Changed volunteers to be updated in the database (${r.changed.length})</h3><pre class="sm">${list(r.changed, 60)}</pre>` : ""}
+      ${miss.length ? `<h3 style="margin:12px 0 4px">In the database but not in this file (${miss.length})</h3>
+        <div style="color:var(--mut);font-size:16px">These people are in the database but not in the file you chose (walk-ins are never listed). Tick anyone who has dropped out to remove them from the database. Nothing is removed unless you tick it.</div>
+        ${many ? `<div class="status err2">That is a lot of people (${miss.length} of ${known}). Make sure this is the right file and the right event before removing anyone.</div>` : ""}
+        <div class="btns" style="margin-top:8px"><button class="ghost small" data-act="missall">Select all</button><button class="ghost small" data-act="missnone">Select none</button></div>
+        <div class="list">${miss.map(m => `<label class="li" style="cursor:pointer;align-items:center"><span style="display:flex;gap:14px;align-items:center;text-align:left"><input type="checkbox" class="mchk" data-id="${esc(m.id)}" style="width:30px;height:30px;min-height:0;flex:0 0 auto"><span style="color:var(--ink);text-align:left">${esc(m.name)} (${esc(m.day)})<small style="display:block;color:var(--mut);font-size:15px">${esc(m.role) || "No role listed"}</small></span></span>${m.checkedIn ? '<span class="tag">&#10003; checked in ' + esc(hhmm(m.at)) + "</span>" : "<span></span>"}</label>`).join("")}</div>`
+        : '<div style="color:var(--mut);font-size:16px;margin-top:8px">Everyone in the database is in this file.</div>'}
       <div class="btns"><button class="good" id="impGo">Import now</button><button class="ghost small" data-act="closeModal">Cancel</button></div>`);
+    document.querySelectorAll(".mchk").forEach(c => c.addEventListener("change", updImportBtn));
     $("impGo").onclick = async () => {
-      try { const o2 = await api("import", { rows: parsed.rows }); hideModal(); setBase(o2.items, o2.rev); toast("Imported: " + r.added.length + " new, " + r.changed.length + " changed"); }
+      const ids = [...document.querySelectorAll(".mchk:checked")].map(c => c.dataset.id);
+      if (ids.length && !(await confirmBox("Import, and remove " + ids.length + " volunteer" + (ids.length === 1 ? "" : "s") + " from the database? This cannot be undone.", "Yes, import and remove", true))) return;
+      try { const o2 = await api("import", { rows: parsed.rows, remove: ids }); hideModal(); setBase(o2.items, o2.rev); toast("Imported: " + r.added.length + " new, " + r.changed.length + " changed" + (ids.length ? ", " + ids.length + " removed" : "")); }
       catch (e) { toast("Import failed: " + e.message, true); }
     };
   } catch (e) { showModal(`<h2>Import problem</h2><div class="status err2">${esc(e.message)}</div><div class="btns"><button class="ghost" data-act="closeModal">Close</button></div>`); }
@@ -1038,7 +1096,8 @@ function openSettings() {
       <option value="right" ${kbdMode() === "right" ? "selected" : ""}>Right side of the screen</option>
       <option value="off" ${kbdMode() === "off" ? "selected" : ""}>Hidden (computer or physical keyboard)</option></select>
     <label class="f">Keypad layout</label><select id="sKeys"><option value="qwerty" ${s.keypad === "qwerty" ? "selected" : ""}>QWERTY</option><option value="abc" ${s.keypad === "abc" ? "selected" : ""}>A B C (alphabetical)</option></select>
-    <div style="margin-top:12px;color:var(--mut);font-size:15px">Signed in as ${esc(S.user)} (${esc(S.role || "")}) &nbsp;|&nbsp; Logging as ${esc(actorName())} &nbsp;|&nbsp; ${APP_VERSION}${DEMO ? " &nbsp;|&nbsp; DEMO" : ""}</div>
+    ${S.program ? `<div style="margin-top:12px;font-size:15px;font-weight:${backendInfo(S.program).ok ? 400 : 700};color:${backendInfo(S.program).ok ? "var(--mut)" : "var(--red)"}">${esc(backendInfo(S.program).text)}</div>` : ""}
+    <div style="margin-top:6px;color:var(--mut);font-size:15px">Signed in as ${esc(S.user)} (${esc(S.role || "")}) &nbsp;|&nbsp; Logging as ${esc(actorName())} &nbsp;|&nbsp; ${APP_VERSION}${DEMO ? " &nbsp;|&nbsp; DEMO" : ""}</div>
     <div class="btns"><button class="primary" data-act="savesettings">Save</button><button class="ghost" data-act="testlabel">Print test label</button>${S.role === "editor" ? '<button class="ghost" data-act="changename">Change username</button>' : ""}<button class="ghost small" data-act="signout">Sign out</button><button class="ghost small" data-act="closeModal">Close</button></div>`);
 }
 
@@ -1080,7 +1139,7 @@ async function pickProgram(p) {
   if (evs.length === 1) { pickEvent(evs[0].name); return; }
   const cur = p === S.program ? curEvent() : "";
   showModal(`${pickHead(esc(PROGRAMS[p].short) + " &ndash; choose event")}
-    <div class="btns" style="flex-direction:column">${evs.map(e => `<button class="${e.name === cur ? "primary" : ""}" data-act="pickevent" data-e="${esc(e.name)}" style="width:100%;text-align:left">${esc(e.name)}<small style="display:block;font-weight:400;font-size:16px">${esc((e.days || []).join(", "))}</small></button>`).join("") || '<div class="empty">No events found. Add them on the Events tab of the Sheet.</div>'}</div>
+    <div class="btns" style="flex-direction:column">${evs.map(e => `<button class="${e.name === cur ? "primary" : ""}" data-act="pickevent" data-e="${esc(e.name)}" style="width:100%;text-align:left">${esc(e.name)}<small style="display:block;font-weight:400;font-size:16px">${esc((e.days || []).join(", "))}</small></button>`).join("") || '<div class="empty">No events found. Add them on the Events tab of the Google Sheet Database.</div>'}</div>
     <div class="btns"><button class="ghost small" data-act="pickback">&lsaquo; Back</button></div>`);
   S.picking = true;
 }
@@ -1235,6 +1294,7 @@ document.addEventListener("click", async ev => {
   else if (a === "checkprint") { el.disabled = true; doCheckInPrint(id); }
   else if (a === "reprint") { el.disabled = true; doReprint(id); }
   else if (a === "undo") doUndo(id);
+  else if (a === "delete") doDelete(id);
   else if (a === "picker") openPicker();
   else if (a === "pickprog") pickProgram(el.dataset.p);
   else if (a === "pickevent") pickEvent(el.dataset.e);
@@ -1251,6 +1311,7 @@ document.addEventListener("click", async ev => {
   else if (a === "editcancel") { const eid = S.editId; hideModal(); if (eid) openCard(eid); }
   else if (a === "import") openImport();
   else if (a === "pickcsv") $("csvFile").click();
+  else if (a === "missall" || a === "missnone") { document.querySelectorAll(".mchk").forEach(c => c.checked = a === "missall"); updImportBtn(); }
   else if (a === "settings") openSettings();
   else if (a === "savesettings") {
     S.settings = { printMode: $("sPrint").value, dpi: parseInt($("sDpi").value, 10), keypad: $("sKeys").value, kbd: $("sKbd").value, shiftMm: Math.max(0, Math.min(30, parseFloat($("sShift").value) || 0)) };
@@ -1267,7 +1328,7 @@ document.addEventListener("click", async ev => {
     hideModal(); toast("Logging as " + actorName());
   }
   else if (a === "resetname") { S.actor = null; localStorage.removeItem(P + "actor"); hideModal(); toast("Logging as " + actorName()); }
-  else if (a === "syncinfo") toast(S.lastErr || ($("sync").textContent + " (no errors)"), !!S.lastErr);
+  else if (a === "syncinfo") { const bi = S.program ? backendInfo(S.program) : null; toast((S.lastErr || ($("sync").textContent + " (no errors)")) + (bi ? " | " + bi.text : ""), !!S.lastErr || !!(bi && !bi.ok)); }
 });
 $("csvFile").addEventListener("change", e => onCsvChosen(e.target.files[0]));
 document.addEventListener("keydown", e => { // hardware keyboard works too, if one is attached

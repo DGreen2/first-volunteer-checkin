@@ -16,7 +16,7 @@ Feel free to use it, change it, and share ideas with us.
 - **Live status page:** checked in / not checked in / total, lists, and a **View by role** screen (key roles first, then role groups) showing who is due when.
 - **Offline queue:** check-ins keep working with no internet and sync automatically when it returns. Two tablets and two printers can run at once.
 - **Google sign-in** limited to your Workspace domain, with an allowlist (`Users` tab) of editors and view-only accounts.
-- **CSV import** from the FIRST volunteer system, safe to re-run (adds new people, updates changed info, never touches check-in status).
+- **CSV import** from the FIRST volunteer system, safe to re-run (adds new people, updates changed info, never touches check-in status) and lists anyone missing from the new file so you can tick dropouts to remove them.
 - **Demo mode** with fake data so you can try it without any setup.
 
 ## Try it in 30 seconds
@@ -39,7 +39,7 @@ OAuth client, put the two resulting values at the top of `docs/index.html`, and 
 | Database | One Google Sheet in your Workspace; the staff never need access to the Sheet itself |
 | Backend | `Code.gs`, an Apps Script web app bound to the Sheet |
 | Login | "Sign in with Google" on the page. The page sends the Google ID token with each request; Apps Script verifies it (audience = your OAuth client, domain = yours) and checks the email against the `Users` tab |
-| Roles | `editor` (check in, undo, reprint, walk-ins, edit, import) and `viewer` (status only; the server sends viewers just names, roles, start times and check-in status) |
+| Roles | `editor` (check in, undo, reprint, walk-ins, edit, delete, import) and `viewer` (status only; the server sends viewers just names, roles, start times and check-in status) |
 | Printing | The page draws the label on a canvas (what you preview is what prints), converts it to ZPL, and sends it to the local printer through Zebra Browser Print. Fallbacks: browser print with `--kiosk-printing`, or preview only |
 
 **Data model.** One row per person per day (key: email + day); multiple roles for one person on a day are merged; rows with

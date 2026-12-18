@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.5.6 (2026-12-18)
+- While a program/event's volunteer list is still loading, the list says **"Loading volunteer list..."** instead of "No volunteers loaded". It says so too when you are offline or need to sign in.
+- **Backend version:** `Code.gs` now has a version number (`BACKEND_VERSION`). **Settings** shows "Backend FRC: v0.5.6 (up to date)" for the selected program, and the same appears when you tap or hover the Online badge. It turns red if that program's script is older than the page expects (update `Code.gs` and redeploy).
+- **`Code.gs` must be updated and redeployed** on each program's Sheet (adds the version). Until then Settings shows "older version (no version number)".
+
+## v0.5.5 (2026-12-18)
+- **Import preview reworked:** new volunteers are listed with their role, changed volunteers show what changed (old -> new), and the lists say what will happen to the database. Ignored rows can be expanded to see which rows and why.
+- **Dropouts:** the preview now lists everyone who is in the database but **not in the file** (walk-ins are never listed), one line per person per day with their role (and "checked in" if they are). Tick anyone to remove them from the database; **Select all** / **Select none** are provided, nothing is ticked by default, and removal asks for a final confirmation. Removals are recorded on the Log tab. A warning appears if a large share of the database is missing (wrong file or event?).
+- Wording: the import page says "database"; elsewhere the app says "Google Sheet Database".
+- **`Code.gs` must be updated and redeployed** on each program's Sheet (import now returns details and can remove ticked people). Includes the v0.5.4 delete action.
+
+## v0.5.4 (2026-12-18)
+- **Delete a volunteer:** editors get a red **Delete** button on the volunteer card (with a confirmation). It removes that person's row for the selected day from the Sheet (their other days are not affected), records it on the Log tab, and updates the other tablets. A later re-import will add the person back if they are still in the VMS file.
+- **`Code.gs` must be updated and redeployed** on each program's Sheet (new `delete` action).
+
 ## v0.5.3 (2026-12-17)
 - In demo mode (`?demo`) the browser tab title now starts with "DEMO - ".
 
