@@ -173,7 +173,7 @@ pre.sm{background:var(--bg);padding:10px;border-radius:10px;font-size:14px;max-h
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 // ============ VERSION ============
-const APP_VERSION = "v0.5.0 (2026-12-15)";
+const APP_VERSION = "v0.5.2 (2026-12-17)";
 document.querySelectorAll(".ver").forEach(el => el.textContent = APP_VERSION);
 
 // ============ CONFIG ============
@@ -496,11 +496,15 @@ function applyEvents(out, ctx) { // remember the event list; adopt the event the
   }
 }
 // This account is not on the list for that program: sign out if it is the only program, otherwise go back to the picker.
+const noAccessText = (prog, msg) => { // "x@y is not on the access list." -> "x@y is not on the access list for FLL."
+  msg = String(msg || "");
+  return /is not on the access list\.?$/.test(msg) ? msg.replace(/\.?$/, " for " + PROGRAMS[prog].short + ".") : PROGRAMS[prog].short + ": " + (msg || "your account is not on the access list.");
+};
 function noAccess(prog, msg) {
   if (prog !== S.program) return;
   if (DEMO || Object.values(PROGRAMS).filter(p => p.url).length <= 1) { toast(msg, true); doSignOut(); return; }
   S.program = null; save("program", null); S.base = []; S.rev = null; S.role = null; rebuild();
-  openPicker(msg || "Your account does not have access to that program.");
+  openPicker(noAccessText(prog, msg));
 }
 async function sync() {
   if (S.syncing) { S.again = true; return; }
@@ -567,7 +571,7 @@ function onCredential(resp) {
   auth = { idToken: resp.credential, exp: p.exp, name: p.name || p.email, email: p.email, role: (auth && auth.role) || null };
   save("auth", auth); S.user = auth.name; S.email = auth.email; S.authNeeded = false;
   $("loginMsg").textContent = "";
-  if ($("app").classList.contains("hidden")) enterApp(); else { hideModal(); }
+  if ($("app").classList.contains("hidden")) enterApp(); else { hideModal(); if (!S.program) openPicker(); }
   sync();
 }
 function initGoogle() {
@@ -1046,9 +1050,16 @@ function openChangeName() {
 }
 
 // ---- program + event picker ----
+const pickHead = t => `<div style="display:flex;align-items:flex-start;gap:10px"><h2 style="flex:1">${t}</h2><button class="ghost" data-act="closeModal" title="Close" aria-label="Close" style="min-height:48px;min-width:48px;padding:0;border-radius:50%;font-size:22px;flex:0 0 auto">&#10005;</button></div>`;
+const needSignIn = () => !DEMO && (S.authNeeded || !auth || !auth.idToken || auth.exp * 1000 < Date.now() + 15000);
+function pickSignIn() { // sign-in button inside the picker, shown when the Google sign-in has expired
+  if (!needSignIn()) return "";
+  setTimeout(() => { const g = $("gbtn3"); if (g && typeof google !== "undefined" && google.accounts) google.accounts.id.renderButton(g, { theme: "filled_blue", size: "large", shape: "pill" }); }, 0);
+  return '<div class="status err2">Your Google sign-in has expired. Sign in again to load the events.</div><div id="gbtn3" style="min-height:50px;margin:8px 0"></div>';
+}
 function openPicker(msg) { S.pickProg = null; renderPicker(msg); }
 function renderPicker(msg) {
-  showModal(`<h2>Choose program</h2>${msg ? `<div class="status err2">${esc(msg)}</div>` : ""}
+  showModal(`${pickHead("Choose program")}${msg ? `<div class="status err2">${esc(msg)}</div>` : ""}${pickSignIn()}
     <div class="btns" style="flex-direction:column">${Object.keys(PROGRAMS).map(k => { const p = PROGRAMS[k], ok = DEMO || p.url;
       return `<button class="${k === S.program ? "primary" : ""}" data-act="pickprog" data-p="${k}" ${ok ? "" : "disabled"} style="width:100%;text-align:left">${esc(p.short)} &ndash; ${esc(p.name)}${ok ? "" : " (not set up yet)"}</button>`; }).join("")}</div>
     <div class="btns">${S.program ? '<button class="ghost small" data-act="closeModal">Cancel</button>' : ""}</div>`);
@@ -1056,18 +1067,18 @@ function renderPicker(msg) {
 }
 async function pickProgram(p) {
   S.pickProg = p;
-  showModal("<h2>Loading events...</h2>"); S.picking = true;
+  showModal(pickHead("Loading events...")); S.picking = true;
   try {
     const out = await api("list", {}, { program: p, event: "" });
     S.events[p] = out.events || []; save("events", S.events); S.roles[p] = out.role; save("roles", S.roles);
   } catch (e) {
     if (e.code === "net" && (S.events[p] || []).length) { /* offline: use the events we already know */ }
-    else { if (e.code === "auth") { S.authNeeded = true; renderBanner(); } S.pickProg = null; renderPicker(e.code === "net" ? "Cannot reach the server for that program. Check the internet and try again." : e.message); return; }
+    else { if (e.code === "auth") { S.authNeeded = true; renderBanner(); } S.pickProg = null; renderPicker(e.code === "net" ? "Cannot reach the server for " + PROGRAMS[p].short + ". Check the internet and try again." : e.code === "forbidden" ? noAccessText(p, e.message) : e.message); return; }
   }
   const evs = S.events[p] || [];
   if (evs.length === 1) { pickEvent(evs[0].name); return; }
   const cur = p === S.program ? curEvent() : "";
-  showModal(`<h2>${esc(PROGRAMS[p].short)} &ndash; choose event</h2>
+  showModal(`${pickHead(esc(PROGRAMS[p].short) + " &ndash; choose event")}
     <div class="btns" style="flex-direction:column">${evs.map(e => `<button class="${e.name === cur ? "primary" : ""}" data-act="pickevent" data-e="${esc(e.name)}" style="width:100%;text-align:left">${esc(e.name)}<small style="display:block;font-weight:400;font-size:16px">${esc((e.days || []).join(", "))}</small></button>`).join("") || '<div class="empty">No events found. Add them on the Events tab of the Sheet.</div>'}</div>
     <div class="btns"><button class="ghost small" data-act="pickback">&lsaquo; Back</button></div>`);
   S.picking = true;

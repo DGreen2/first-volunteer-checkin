@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.2 (2026-12-17)
+- The "not on the access list" message now names the program you were trying to open (for example "daniel@example.org is not on the access list for FLL.").
+
+## v0.5.1 (2026-12-17)
+- Fix: if the Google sign-in expired while the program/event chooser was open, the chooser covered the Sign in button and could not be closed. The chooser now has a close (X) button, and shows its own **Sign in** button when your sign-in has expired.
+
 ## v0.5.0 (2026-12-15) - FRC, FTC and FLL in one app
 - **Programs:** the page now supports FRC, FTC and FLL. Each program has its **own Google Sheet + Apps Script** (own data, own `Users` access list). Choose the program (and event) with the button at the left of the top bar; the tablet remembers the last choice. FTC and FLL show "not set up yet" until their web app URLs are added to `PROGRAMS` near the top of `docs/index.html`.
 - **Events:** each Sheet has an **Events** tab (`Event | Days | Tab`). Every event gets its own tab of volunteers (created automatically), its own check-in status and its own import, so event 1 (Saturday) and event 2 (Sunday) need no re-importing. Add events by adding rows.
