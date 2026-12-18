@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.5.3 (2026-12-17)
+- In demo mode (`?demo`) the browser tab title now starts with "DEMO - ".
+
 ## v0.5.2 (2026-12-17)
 - The "not on the access list" message now names the program you were trying to open (for example "daniel@example.org is not on the access list for FLL.").
 

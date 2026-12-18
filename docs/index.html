@@ -173,7 +173,7 @@ pre.sm{background:var(--bg);padding:10px;border-radius:10px;font-size:14px;max-h
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 // ============ VERSION ============
-const APP_VERSION = "v0.5.2 (2026-12-17)";
+const APP_VERSION = "v0.5.3 (2026-12-17)";
 document.querySelectorAll(".ver").forEach(el => el.textContent = APP_VERSION);
 
 // ============ CONFIG ============
@@ -212,6 +212,7 @@ const PROGRAMS = {
 };
 // Demo mode = no program has a URL yet, OR "?demo" / "?demo=1" / "?demo=viewer" in the page address (fake data, never touches a real Sheet).
 const DEMO = !Object.values(PROGRAMS).some(p => p.url) || new URLSearchParams(location.search).has("demo");
+if (DEMO) document.title = "DEMO - " + document.title; // so a demo tab is easy to tell apart from the real one
 const YPP_OPTS = ["", "Meets Youth Protection Policy Requirements", "Does Not Meet Youth Protection Policy Requirements"];
 const CONSENT_OPTS = ["", "Accepted", "Not Accepted"];
 const FIELD_DEFS = [ // walk-in form (all optional). type: undefined=text, array=dropdown, "roles"=text with suggestions, "time"=time picker
